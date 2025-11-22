@@ -1,0 +1,62 @@
+1.用户界面
+升级到更现代的框架PyQt，数据收集与存储时不显示数据内容，显示数据收集存储完成进度条。
+
+2.数据收集与存储
+读取通达信 .blk 文件确定需要关注的股票并写入固定的文件中。
+根据上一步读取出的股票代码从选定文件夹读取各股票的 .day 文件获取历史数据（股票代码的后6位与选定文件夹中对应的.day文件名后6位相匹配，比如从.blk中读出股票代码是1880742，对应的day文件为sh880742.day）
+将数据转换为 Parquet 格式存储（高效且适合分析）
+使用新增数据中的最大日期，实现增量更新（股票数据经常会更新，更新时确保不会覆盖原数据，只做增量处理）
+数据收集与存储时，使用并行处理加速数据更新（根据系统负载自适应）
+数据读取/更新时的异常处理
+
+3.数据分析功能
+按日期范围筛选，开始日期在结束日期之前时查询股票时显示出每天涨幅第一的股票，开始日期小于结束日期时，开始日期等于结束日期时按显示数量显示涨幅前“显示数量”的股票。开始日期在结束日期之后，给出错误提示要求重新输入
+界面显示股票代码，日期，开盘价，最高价，最低价，收盘价，涨跌幅，成交量（手），成交额（亿）
+显示数据使用原始数据，不要处理
+涨幅排行、成交量排行、成交额排行可以按大小顺序或逆序排列（比如点击成交量，筛选出的成交量数据进行比较然后刷新表格按从大到小排列，再点就从小到大排列）
+按筛选条件展示相关股票
+
+4.AI 分析集成
+输入参数：股票代码、选择指标、分析天数
+读取相关数据提供给 AI 模型DeepSeek
+对话界面实现与 AI 的交互分析
+维护对话历史实现连续分析。实现对话摘要功能，避免历史记录过长。缓存常见分析请求结果。
+
+数据处理层
+已经有读取 .blk 和 .day 文件的代码
+使用 pyarrow 实现 Parquet 转换与读取
+使用 pandas 进行数据处理和排序分析
+
+数据库结构：
+股票元数据表：记录股票代码、名称、所属板块、最后更新时间等
+日线数据表：采用 Parquet 文件存储，按股票分文件或分区
+更新逻辑：
+def update_stock_data(stock_code):
+    last_update = get_last_update_time(stock_code)
+    new_data = read_day_file_since_date(stock_code, last_update)
+    if not new_data.empty:
+        existing_data = read_parquet(f"data/{stock_code}.parquet")
+        updated_data = pd.concat([existing_data, new_data]).drop_duplicates()
+        updated_data.to_parquet(f"data/{stock_code}.parquet")
+        update_last_update_time(stock_code, datetime.now())
+更新逻辑
+def update_stock_data(stock_code):
+    last_update = get_last_update_time(stock_code)
+    new_data = read_day_file_since_date(stock_code, last_update)
+    if not new_data.empty:
+        existing_data = read_parquet(f"data/{stock_code}.parquet")
+        updated_data = pd.concat([existing_data, new_data]).drop_duplicates()
+        updated_data.to_parquet(f"data/{stock_code}.parquet")
+        update_last_update_time(stock_code, datetime.now())
+AI 分析模块
+def analyze_with_ai(stock_code, indicators, days):
+    # 读取数据
+    data = read_stock_data(stock_code, days=days)
+    
+    # 准备提示
+    indicators_text = ", ".join(indicators)
+    prompt = f"分析{stock_code}最近{days}天的数据，重点关注{indicators_text}指标。"
+    
+    # 调用AI
+    response = call_deepseek_api(data, prompt)
+    return response
